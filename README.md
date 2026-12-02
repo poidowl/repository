@@ -11,7 +11,7 @@
 1. **姿で語る** — 説明書を積まず、最小構成と実測の数字そのもので見本を示す。
 2. **自らを最初に縛る** — このリポジトリ自身が [keeper.py](keeper.py) の天井（[keeper_budget.json](keeper_budget.json)）を常に満たし、テストのたびに自分で自分を検問する。
 3. **診て処方し、壊さない** — [keeper.py](keeper.py) は読み取り専用。直すのは対象リポジトリの大工の仕事。
-4. **同じ物差し、ゼロ依存** — Python / JS / MJS / TS / HTML を共通の指標で測る。Python 標準ライブラリのみ。
+4. **同じ物差し、ゼロ依存** — Python / JS / MJS / TS / HTML / Rust を共通の指標で測り、未対応のコード言語は「Unmeasured」として明示する。Python 標準ライブラリのみ。
 
 ## コマンド
 
@@ -27,17 +27,22 @@ python3 keeper.py prescribe /path/to/repo --top 10
 python3 keeper.py budget init /path/to/repo -o /path/to/repo/keeper_budget.json
 python3 keeper.py budget check /path/to/repo -b /path/to/repo/keeper_budget.json
 
-# 改善後に天井を下げる（ratchet）
+# 改善後に天井を下げる（ratchet）。既存の悪い値を下げたい時は budget JSON の天井を目標値に書き換える
 python3 keeper.py budget init /path/to/repo -o /path/to/repo/keeper_budget.json --ratchet
 ```
 
-## 相手リポジトリへの導入（最小 CI）
+## 相手リポジトリへの導入
 
-`keeper.py` と `keeper_budget.json` を置いて、ワークフローで 1 行実行するだけ：
+`keeper.py` と `keeper_budget.json` を置いて 1 行呼ぶだけ。
 
-```yaml
-- run: python3 keeper.py budget check .
-```
+- **GitHub Actions がある場合**：
+  ```yaml
+  - run: python3 keeper.py budget check .
+  ```
+- **CI が無く、ローカル出荷スクリプトや git hook で止めている場合**（例：`verify_before_push.sh` や `.git/hooks/pre-push` に追記）：
+  ```bash
+  python3 keeper.py budget check . || exit 1
+  ```
 
 ## 標本資料
 
