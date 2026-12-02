@@ -127,6 +127,36 @@ class KeeperTests(unittest.TestCase):
             self.assertEqual(m["max_code_dir_files"], 10)
             self.assertEqual(res["sprawl_dirs"][0]["dir"], "station")
 
+    def test_rust_cycle_large_func_cfg_test_and_unmeasured(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            self._write(repo, "src/lib.rs", "mod alpha;\nmod beta;\n")
+            big_body = "\n".join(f"    let v{i} = {i};" for i in range(160))
+            self._write(
+                repo,
+                "src/alpha.rs",
+                f"use crate::beta::b;\npub fn big_rs() {{\n{big_body}\n    b();\n}}\n"
+                f"#[cfg(test)]\nmod tests {{\n    fn huge_test() {{\n{big_body}\n    }}\n}}\n",
+            )
+            self._write(
+                repo,
+                "src/beta.rs",
+                "pub fn b() {\n    use super::alpha::big_rs;\n    let _ = big_rs;\n}\n",
+            )
+            self._write(repo, "scripts/deploy.sh", "#!/bin/sh\necho hi\n")
+
+            res = keeper.analyze_repo(repo)
+            m = res["metrics"]
+            self.assertEqual(m["code_files"], 3)
+            self.assertEqual(m["scc_count"], 1)
+            self.assertEqual(m["scc_max_size"], 2)
+            self.assertEqual(m["hidden_import_count"], 1)
+            self.assertEqual(m["large_funcs_count"], 1)
+            self.assertEqual(res["large_funcs"][0]["name"], "big_rs")
+            self.assertEqual(m["unmeasured_code_files"], 1)
+            self.assertEqual(m["unmeasured_code_lines"], 2)
+            self.assertIn(".sh", res["unmeasured_code"])
+
     def test_self_budget_passes(self) -> None:
         budget_file = REPO_ROOT / "keeper_budget.json"
         self.assertTrue(budget_file.exists(), "keeper_budget.json must exist in repository root")
