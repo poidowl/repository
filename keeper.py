@@ -417,24 +417,35 @@ def _tarjan_scc(nodes: Iterable[str], adj: Dict[str, Set[str]]) -> List[List[str
     return sccs
 
 
+def _rs_cargo_root(repo: Path, rel_path: str) -> str:
+    cur = posixpath.dirname(rel_path)
+    while True:
+        if (repo / cur / "Cargo.toml").is_file() if cur else (repo / "Cargo.toml").is_file():
+            return cur
+        if not cur:
+            return ""
+        cur = posixpath.dirname(cur)
+
+
 def _collect_duplicates(
-    code_files: Sequence[str], file_lines: Dict[str, int], file_hashes: Dict[str, str], min_dup_lines: int
+    repo: Path, code_files: Sequence[str], file_lines: Dict[str, int], file_hashes: Dict[str, str], min_dup_lines: int
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     by_hash: Dict[str, List[str]] = defaultdict(list)
-    by_name: Dict[str, List[str]] = defaultdict(list)
+    by_name: Dict[Tuple[str, str], List[str]] = defaultdict(list)
     for rel in code_files:
         if file_lines[rel] < min_dup_lines:
             continue
         by_hash[file_hashes[rel]].append(rel)
         bn = posixpath.basename(rel)
         if bn not in IGNORED_DUP_NAMES:
-            by_name[bn].append(rel)
+            scope = _rs_cargo_root(repo, rel) if posixpath.splitext(rel)[1].lower() in RS_EXTS else ""
+            by_name[(scope, bn)].append(rel)
 
     exact = [{"lines": file_lines[g[0]], "files": sorted(g)} for g in by_hash.values() if len(g) > 1]
     exact.sort(key=lambda x: (-x["lines"] * len(x["files"]), x["files"][0]))
     by_basename = [
-        {"name": name, "identical": len({file_hashes[f] for f in g}) == 1, "files": [{"path": f, "lines": file_lines[f]} for f in sorted(g)]}
-        for name, g in by_name.items() if len(g) > 1
+        {"name": bn, "identical": len({file_hashes[f] for f in g}) == 1, "files": [{"path": f, "lines": file_lines[f]} for f in sorted(g)]}
+        for (_, bn), g in by_name.items() if len(g) > 1
     ]
     by_basename.sort(key=lambda x: (-sum(i["lines"] for i in x["files"]), x["name"]))
     return (exact, by_basename)
@@ -546,7 +557,7 @@ def analyze_repo(
             hidden_count += 1
 
     sccs = _tarjan_scc(code_files, adj)
-    exact_dups, name_dups = _collect_duplicates(code_files, file_lines, file_hashes, min_dup_lines)
+    exact_dups, name_dups = _collect_duplicates(repo, code_files, file_lines, file_hashes, min_dup_lines)
     code_in_docs, sprawl_dirs, max_code_dir, stamped = _collect_structure_metrics(all_files, code_files, sprawl_dir_files)
     large_files = sorted(
         [{"file": f, "lines": file_lines[f]} for f in code_files if file_lines[f] >= large_file_lines],
@@ -738,14 +749,14 @@ def _print_prescribe(presc: Dict[str, Any]) -> None:
     if not dups:
         print("\n[Duplicate canonicals] No duplicate code groups found.")
     else:
-        print(f"\n[Duplicate canonicals] Top {len(dups)} groups:")
+        print(f"\n[Duplicate canonicals] Top {len(dups)} groups (heuristic guess; verify live file before deleting):")
         if presc.get("is_shallow"):
             print("  (note: shallow clone detected; git commit counts are partial)")
         for idx, d in enumerate(dups, 1):
             kind = "EXACT" if d["identical"] else "DIVERGED"
             can = d["canonical"]
             print(f"  {idx:2d}. {d['name']} [{kind}, total={d['total_lines']} lines]")
-            print(f"      KEEP : {can['path']} (lines={can['lines']}, callers={can['callers']}, test={can['has_test']}, commits={can['git_commits']}, last={can['last_date'] or '-'})")
+            print(f"      KEEP?: {can['path']} (lines={can['lines']}, callers={can['callers']}, test={can['has_test']}, commits={can['git_commits']}, last={can['last_date'] or '-'})")
             for o in d["others"]:
                 print(f"      CHECK: {o['path']} (lines={o['lines']}, callers={o['callers']}, test={o['has_test']}, commits={o['git_commits']}, last={o['last_date'] or '-'})")
 

@@ -157,6 +157,24 @@ class KeeperTests(unittest.TestCase):
             self.assertEqual(m["unmeasured_code_lines"], 2)
             self.assertIn(".sh", res["unmeasured_code"])
 
+    def test_rust_separate_crates_not_flagged_as_name_duplicates(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td)
+            body_a = "\n".join(f"pub fn a{i}() {{}}" for i in range(55)) + "\n"
+            body_b = "\n".join(f"pub fn b{i}() {{}}" for i in range(55)) + "\n"
+            self._write(repo, "Cargo.toml", '[package]\nname = "root"\n')
+            self._write(repo, "src/shelf.rs", body_a)
+            self._write(repo, "mini/Cargo.toml", '[package]\nname = "mini"\n')
+            self._write(repo, "mini/src/shelf.rs", body_b)
+
+            res = keeper.analyze_repo(repo)
+            self.assertEqual(res["metrics"]["duplicate_name_groups"], 0)
+
+            # Same-crate duplicate basename should still be flagged
+            self._write(repo, "mini/src/sub/shelf.rs", body_a)
+            res2 = keeper.analyze_repo(repo)
+            self.assertEqual(res2["metrics"]["duplicate_name_groups"], 1)
+
     def test_self_budget_passes(self) -> None:
         budget_file = REPO_ROOT / "keeper_budget.json"
         self.assertTrue(budget_file.exists(), "keeper_budget.json must exist in repository root")
